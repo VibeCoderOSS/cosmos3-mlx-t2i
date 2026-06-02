@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Cosmos3 MLX Text-to-Image</title>
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div>
+          <h1>Cosmos3 MLX</h1>
+          <p>Text-to-image control surface for an Apple Silicon Q8 backend.</p>
+        </div>
+        <button id="statusButton" class="primary-button">Check Backend</button>
+      </header>
+
+      <section class="status-strip" id="statusStrip">
+        <span class="status-dot neutral"></span>
+        <span id="statusText">Backend status not checked.</span>
+      </section>
+
+      <section class="workspace-grid">
+        <form class="panel" id="convertForm">
+          <div class="panel-heading">
+            <h2>Model Conversion</h2>
+            <span>Q8 weights</span>
+          </div>
+
+          <label>
+            Hugging Face model
+            <input id="modelId" value="nvidia/Cosmos3-Super-Text2Image" spellcheck="false">
+          </label>
+
+          <label>
+            Local source folder
+            <div class="path-row">
+              <input id="sourceDir" placeholder="/path/to/hf/snapshot" spellcheck="false">
+              <button type="button" data-pick="sourceDir">Browse</button>
+            </div>
+          </label>
+
+          <label>
+            Converted model folder
+            <div class="path-row">
+              <input id="outputDir" value="models/cosmos3-super-q8" placeholder="/path/to/cosmos3-super-q8-mlx" spellcheck="false">
+              <button type="button" data-pick="outputDir">Browse</button>
+            </div>
+          </label>
+
+          <div class="field-grid">
+            <label>
+              Group size
+              <input id="groupSize" type="number" value="64" readonly>
+            </label>
+            <label>
+              Precision
+              <input id="precision" value="Q8 affine" readonly>
+            </label>
+          </div>
+
+          <label class="inline-check">
+            <input id="includeVae" type="checkbox" checked>
+            Include VAE files in converted folder
+          </label>
+
+          <button class="primary-button wide" type="submit">Convert To MLX Q8</button>
+        </form>
+
+        <form class="panel" id="generateForm">
+        <div class="panel-heading">
+          <h2>Generation</h2>
+          <span>image only</span>
+        </div>
+
+          <label>
+            Converted model folder
+            <div class="path-row">
+              <input id="modelPath" value="models/cosmos3-super-q8" placeholder="/path/to/cosmos3-super-q8-mlx" spellcheck="false">
+              <button type="button" data-pick="modelPath">Browse</button>
+            </div>
+          </label>
+
+          <label>
+            Prompt
+            <textarea id="prompt" rows="7">A medium shot of a modern robotics research laboratory with white walls and a gray floor. A robotic arm with a metallic finish is mounted on a clean white workbench, its gripper positioned above a row of small colored objects.</textarea>
+          </label>
+
+          <div class="field-grid">
+            <label>
+              Width
+              <input id="width" type="number" min="256" step="16" value="1280">
+            </label>
+            <label>
+              Height
+              <input id="height" type="number" min="256" step="16" value="720">
+            </label>
+            <label>
+              Steps
+              <input id="steps" type="number" min="1" max="80" step="1" value="4">
+            </label>
+            <label>
+              Guidance
+              <input id="guidance" type="number" min="1" max="12" step="0.1" value="1.0">
+            </label>
+            <label>
+              Seed
+              <input id="seed" type="number" step="1" value="1143">
+            </label>
+            <label>
+              Layer limit
+              <input id="layerCount" type="number" min="0" max="64" step="1" placeholder="64">
+            </label>
+          </div>
+
+          <label class="inline-check">
+            <input id="enableExperimentalMlx" type="checkbox">
+            <span>Bypass manifest gate</span>
+          </label>
+
+          <label>
+            Output PNG
+            <div class="path-row">
+              <input id="outputPath" value="outputs/cosmos3-output.png" placeholder="/path/to/output.png" spellcheck="false">
+              <button type="button" id="pickOutput">Save As</button>
+            </div>
+          </label>
+
+          <button class="primary-button wide" type="submit">Generate Image</button>
+          <button class="subtle-button wide" type="button" id="inspectModel">Inspect Q8 Model</button>
+        </form>
+      </section>
+
+      <section class="bottom-grid">
+        <section class="panel log-panel">
+          <div class="panel-heading">
+            <h2>Run Log</h2>
+            <button id="clearLog" class="subtle-button">Clear</button>
+          </div>
+          <pre id="log"></pre>
+        </section>
+
+        <section class="panel preview-panel">
+          <div class="panel-heading">
+            <h2>Preview</h2>
+            <span id="previewStatus">No image yet</span>
+          </div>
+          <div class="preview-frame">
+            <img id="previewImage" alt="">
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
