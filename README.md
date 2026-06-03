@@ -51,22 +51,19 @@ Local generated paths:
 
 These paths are ignored by git.
 
-## Run
+## Quality Defaults
 
-After setup:
+The UI defaults to a quality-oriented mode:
 
-```sh
-npm run dev
-```
+- Resolution: `768 x 768`
+- Steps: `50`
+- Guidance: `4.0`
+- Precision: Q8 affine weights
+- QWeight cache: enabled
 
-The UI defaults to a fast verified mode:
+Lower-step preview runs remain possible, but Cosmos3 Super normally needs 40-60 steps for clean images. Guidance around 4 matches NVIDIA's example setting better than guidance 1.
 
-- Resolution: `1280 x 720`
-- Steps: `4`
-- Guidance: `1`
-- Precision: Q8 only
-
-Higher step counts or CFG guidance above 1 improve sampling options but are slower because guidance uses a second transformer pass.
+Cosmos3 also benefits from structured JSON prompting. Valid JSON prompts are passed through unchanged so their own `resolution` and caption fields are preserved; plain text prompts still receive the legacy resolution template.
 
 ## CLI
 
@@ -77,12 +74,15 @@ PYTHONPATH=backend .venv/bin/python -m cosmos_mlx generate \
   --model-path models/cosmos3-super-q8 \
   --prompt "A clean robotics laboratory with a metallic robot arm." \
   --output outputs/cosmos3-output.png \
-  --height 720 \
-  --width 1280 \
-  --steps 4 \
-  --guidance 1 \
-  --seed 123
+  --height 768 \
+  --width 768 \
+  --steps 50 \
+  --guidance 4 \
+  --seed 123 \
+  --cache-qweights
 ```
+
+If memory is tight, retry with `--no-cache-qweights`. That is quality-neutral but slower.
 
 Check environment:
 
@@ -96,9 +96,15 @@ Inspect converted Q8 model:
 PYTHONPATH=backend .venv/bin/python -m cosmos_mlx inspect --model-path models/cosmos3-super-q8
 ```
 
+## Verification Status
+
+- Full 64-layer MLX Metal generation has been verified at `768x768`, 50 steps, guidance 4.0, with Wan VAE decode.
+- The Q8 weight cache is enabled by default for long quality runs and does not change sampling output math.
+- The Wan VAE image decode follows the first-frame/chunk behavior needed for image-only generation.
+
 ## Notes
 
 - This is image-only Text-to-Image. Video and audio paths are intentionally out of scope.
 - The converter exposes Q8 only. Other precision modes are not part of this package.
 - MLX Metal access is required for final image generation.
-- The fast 720p mode has been verified on an M4 Max with 128 GB unified memory. Higher quality settings need more time.
+- The model weights and converted Q8 files are large and are excluded from git.

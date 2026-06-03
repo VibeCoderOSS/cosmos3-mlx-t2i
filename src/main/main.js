@@ -190,6 +190,11 @@ ipcMain.on("backend:generate", (event, payload) => {
     String(payload.seed)
   ];
   if (payload.enableExperimentalMlx) args.push("--enable-experimental-mlx");
+  if (payload.cacheQweights === false) {
+    args.push("--no-cache-qweights");
+  } else {
+    args.push("--cache-qweights");
+  }
   if (payload.layerCount !== null && payload.layerCount !== undefined && payload.layerCount !== "") {
     args.push("--layer-count", String(payload.layerCount));
   }

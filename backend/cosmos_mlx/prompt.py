@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -39,6 +40,17 @@ def load_text_tokenizer(model_dir: str | Path):
 def append_sentence(base: str, addition: str) -> str:
     base = base.rstrip(".")
     return f"{base}. {addition}" if base else addition
+
+
+def is_json_prompt(text: str) -> bool:
+    stripped = text.strip()
+    if not stripped or stripped[0] not in "{[":
+        return False
+    try:
+        json.loads(stripped)
+    except json.JSONDecodeError:
+        return False
+    return True
 
 
 def prompt_with_templates(
@@ -87,6 +99,10 @@ def tokenize_prompt(
     eos_token_id = int(tokenizer.eos_token_id)
     if start_of_generation_id is None or start_of_generation_id < 0:
         raise RuntimeError("Tokenizer is missing <|vision_start|>.")
+    cond_is_json = is_json_prompt(prompt)
+    uncond_is_json = is_json_prompt(negative_prompt)
+    use_cond_templates = not cond_is_json
+    use_uncond_templates = not (cond_is_json or uncond_is_json)
 
     def encode(text: str) -> list[int]:
         conversations = []
@@ -109,8 +125,8 @@ def tokenize_prompt(
         num_frames=num_frames,
         fps=fps,
         is_negative=False,
-        add_resolution_template=add_resolution_template,
-        add_duration_template=add_duration_template,
+        add_resolution_template=add_resolution_template and use_cond_templates,
+        add_duration_template=add_duration_template and use_cond_templates,
     )
     uncond_text = prompt_with_templates(
         negative_prompt,
@@ -119,8 +135,8 @@ def tokenize_prompt(
         num_frames=num_frames,
         fps=fps,
         is_negative=True,
-        add_resolution_template=add_resolution_template,
-        add_duration_template=add_duration_template,
+        add_resolution_template=add_resolution_template and use_uncond_templates,
+        add_duration_template=add_duration_template and use_uncond_templates,
     )
     return TokenizedPrompt(
         cond_input_ids=encode(cond_text),

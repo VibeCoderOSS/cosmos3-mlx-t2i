@@ -90,19 +90,19 @@
           <div class="field-grid">
             <label>
               Width
-              <input id="width" type="number" min="256" step="16" value="1280">
+              <input id="width" type="number" min="256" step="16" value="768">
             </label>
             <label>
               Height
-              <input id="height" type="number" min="256" step="16" value="720">
+              <input id="height" type="number" min="256" step="16" value="768">
             </label>
             <label>
               Steps
-              <input id="steps" type="number" min="1" max="80" step="1" value="4">
+              <input id="steps" type="number" min="1" max="80" step="1" value="50">
             </label>
             <label>
               Guidance
-              <input id="guidance" type="number" min="1" max="12" step="0.1" value="1.0">
+              <input id="guidance" type="number" min="1" max="12" step="0.1" value="4.0">
             </label>
             <label>
               Seed
@@ -117,6 +117,11 @@
           <label class="inline-check">
             <input id="enableExperimentalMlx" type="checkbox">
             <span>Bypass manifest gate</span>
+          </label>
+
+          <label class="inline-check">
+            <input id="cacheQweights" type="checkbox" checked>
+            <span>Cache Q8 weights in MLX</span>
           </label>
 
           <label>

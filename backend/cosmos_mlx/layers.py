@@ -205,7 +205,7 @@ class RMSNorm:
     def forward_mlx(self, store: Q8TensorStore, x):
         import mlx.core as mx
 
-        weight = mx.array(store.get_array(self.weight_name))
+        weight = store.get_mlx_array(self.weight_name)
         values = x.astype(mx.float32)
         normed = values * mx.rsqrt(mx.mean(values * values, axis=-1, keepdims=True) + self.eps)
         return normed * weight
@@ -225,9 +225,7 @@ class Q8Linear:
     def forward_mlx(self, store: Q8TensorStore, x):
         y = store.quantized_linear_mlx(x, self.weight_name)
         if self.bias_name:
-            import mlx.core as mx
-
-            y = y + mx.array(store.get_array(self.bias_name))
+            y = y + store.get_mlx_array(self.bias_name)
         return y
 
 
@@ -244,12 +242,10 @@ class DenseLinear:
         return y
 
     def forward_mlx(self, store: Q8TensorStore, x):
-        import mlx.core as mx
-
-        weight = mx.array(store.get_array(self.weight_name))
+        weight = store.get_mlx_array(self.weight_name)
         y = x @ weight.T
         if self.bias_name:
-            y = y + mx.array(store.get_array(self.bias_name))
+            y = y + store.get_mlx_array(self.bias_name)
         return y
 
 
@@ -374,6 +370,8 @@ class AttentionProjections:
         store: Q8TensorStore,
         x,
         rotary: tuple | None = None,
+        *,
+        repeat_kv_output: bool = True,
     ):
         q = split_heads_mlx(self.q_proj.forward_mlx(store, x), self.num_attention_heads, self.head_dim)
         k = split_heads_mlx(self.k_proj.forward_mlx(store, x), self.num_key_value_heads, self.head_dim)
@@ -384,7 +382,9 @@ class AttentionProjections:
             q = apply_rotary_mlx(q, rotary[0], rotary[1])
             k = apply_rotary_mlx(k, rotary[0], rotary[1])
         repeat = self.num_attention_heads // self.num_key_value_heads
-        return q, repeat_kv_mlx(k, repeat), repeat_kv_mlx(v, repeat)
+        if repeat_kv_output:
+            return q, repeat_kv_mlx(k, repeat), repeat_kv_mlx(v, repeat)
+        return q, k, v
 
     def self_attention_numpy(
         self,
@@ -516,6 +516,50 @@ class Cosmos3DecoderLayer:
             self.blocks.gen_post_attention_norm.forward_mlx(store, residual_gen),
         )
         return residual_und + und_mlp, residual_gen + gen_mlp
+
+    def forward_und_context_mlx(
+        self,
+        store: Q8TensorStore,
+        und_seq,
+        *,
+        rotary_und: tuple,
+    ):
+        import mlx.core as mx
+
+        und_norm = self.blocks.und_input_norm.forward_mlx(store, und_seq)
+        q_und, k_und, v_und = self.und_attention.project_qkv_mlx(store, und_norm, rotary=rotary_und)
+        und_attended = scaled_dot_product_attention_mlx(q_und, k_und, v_und, causal=True)
+        und_attn_out = self.und_attention.out_proj.forward_mlx(store, merge_heads_mlx(und_attended))
+        residual_und = und_seq.astype(mx.float32) + und_attn_out
+        und_mlp = self.blocks.und_mlp.forward_mlx(
+            store,
+            self.blocks.und_post_attention_norm.forward_mlx(store, residual_und),
+        )
+        return residual_und + und_mlp, k_und, v_und
+
+    def forward_gen_with_context_mlx(
+        self,
+        store: Q8TensorStore,
+        gen_seq,
+        *,
+        text_k,
+        text_v,
+        rotary_gen: tuple,
+    ):
+        import mlx.core as mx
+
+        gen_norm = self.blocks.gen_input_norm.forward_mlx(store, gen_seq)
+        q_gen, k_gen, v_gen = self.gen_attention.project_qkv_mlx(store, gen_norm, rotary=rotary_gen)
+        all_k = mx.concatenate([text_k, k_gen], axis=1)
+        all_v = mx.concatenate([text_v, v_gen], axis=1)
+        gen_attended = scaled_dot_product_attention_mlx(q_gen, all_k, all_v, causal=False)
+        gen_attn_out = self.gen_attention.out_proj.forward_mlx(store, merge_heads_mlx(gen_attended))
+        residual_gen = gen_seq.astype(mx.float32) + gen_attn_out
+        gen_mlp = self.blocks.gen_mlp.forward_mlx(
+            store,
+            self.blocks.gen_post_attention_norm.forward_mlx(store, residual_gen),
+        )
+        return residual_gen + gen_mlp
 
 
 @dataclass(frozen=True)

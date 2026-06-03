@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -25,12 +26,13 @@ class GenerateOptions:
     output: str
     height: int = 720
     width: int = 1280
-    steps: int = 30
+    steps: int = 50
     guidance: float = 4.0
     seed: int = 1143
     enable_experimental_mlx: bool = False
     layer_count: int | None = None
     preflight_only: bool = False
+    cache_qweights: bool = True
 
 
 def load_manifest(model_path: Path) -> dict:
@@ -137,6 +139,22 @@ def generate_image(options: GenerateOptions, emit: Emit) -> str:
                 ),
             }
         )
+        if options.steps < 30:
+            emit(
+                {
+                    "type": "log",
+                    "level": "warn",
+                    "message": "Cosmos3 Super usually needs 40-60 steps for clean images; low-step runs are noisy smoke tests.",
+                }
+            )
+        if options.guidance < 3.0:
+            emit(
+                {
+                    "type": "log",
+                    "level": "warn",
+                    "message": "Guidance below 3 is not recommended for this checkpoint; use roughly 3-4 for quality runs.",
+                }
+            )
         patched = patchify_latents(latents.values, patch_size=model.config.latent_patch_size)
         emit(
             {
@@ -212,6 +230,7 @@ def generate_image(options: GenerateOptions, emit: Emit) -> str:
 
         import mlx.core as mx
 
+        model.weights.set_cache_mlx_quantized(options.cache_qweights)
         layer_message = "all layers" if options.layer_count is None else f"{options.layer_count} layers"
         emit(
             {
@@ -219,10 +238,32 @@ def generate_image(options: GenerateOptions, emit: Emit) -> str:
                 "stage": "denoise",
                 "message": (
                     f"running {schedule.num_inference_steps} MLX steps at guidance={options.guidance:g}, "
-                    f"{layer_message}"
+                    f"{layer_message}, qweight_cache={'on' if options.cache_qweights else 'off'}"
                 ),
             }
         )
+        denoise_started = time.perf_counter()
+        last_step_time = denoise_started
+
+        def emit_step(index: int, total: int, result) -> None:
+            nonlocal last_step_time
+            now = time.perf_counter()
+            step_seconds = now - last_step_time
+            elapsed = now - denoise_started
+            remaining = (elapsed / index) * (total - index) if index else 0.0
+            last_step_time = now
+            emit(
+                {
+                    "type": "progress",
+                    "stage": "denoise_step",
+                    "message": (
+                        f"step {index}/{total}, timestep={result.timestep:.0f}, "
+                        f"scheduler_step={result.scheduler_step}, "
+                        f"step={step_seconds:.1f}s, elapsed={elapsed:.1f}s, eta={remaining:.1f}s"
+                    ),
+                }
+            )
+
         denoised = denoise_image_loop_mlx(
             model=model,
             packed_prompt=packed,
@@ -231,17 +272,12 @@ def generate_image(options: GenerateOptions, emit: Emit) -> str:
             schedule=schedule,
             guidance=options.guidance,
             layer_count=options.layer_count,
-            on_step=lambda index, total, result: emit(
-                {
-                    "type": "progress",
-                    "stage": "denoise_step",
-                    "message": (
-                        f"step {index}/{total}, timestep={result.timestep:.0f}, "
-                        f"scheduler_step={result.scheduler_step}"
-                    ),
-                }
-            ),
+            on_step=emit_step,
         )
+        final_latents = denoised.latents
+        mx.eval(final_latents)
+        del denoised
+        mx.clear_cache()
         emit(
             {
                 "type": "progress",
@@ -249,7 +285,7 @@ def generate_image(options: GenerateOptions, emit: Emit) -> str:
                 "message": "decoding final latents with Wan VAE on MLX",
             }
         )
-        decoded_video = vae.decode_mlx(denoised.latents)
+        decoded_video = vae.decode_mlx(final_latents)
         image_path = save_vae_image_mlx(decoded_video, options.output)
         emit(
             {

@@ -166,6 +166,7 @@ generateForm.addEventListener("submit", (event) => {
     guidance: Number(field("guidance").value),
     seed: Number(field("seed").value),
     enableExperimentalMlx: field("enableExperimentalMlx").checked,
+    cacheQweights: field("cacheQweights").checked,
     layerCount: field("layerCount").value.trim() === "" ? null : Number(field("layerCount").value)
   };
   if (!payload.modelPath || !payload.prompt || !payload.outputPath) {

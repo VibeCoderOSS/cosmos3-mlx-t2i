@@ -6,7 +6,7 @@ from typing import Any, Callable
 import numpy as np
 
 from .latents import PatchifiedLatents, PatchifiedLatentsMlx, patchify_latents, patchify_latents_mlx, unpatchify_latents, unpatchify_latents_mlx
-from .model import Cosmos3T2IModel, TransformerForwardResult
+from .model import Cosmos3T2IModel, TextContextMlx, TransformerForwardResult
 from .packing import PackedT2ISequence
 from .prompt import PackedPrompt
 from .scheduler import Cosmos3UniPCScheduler, SchedulerState, SchedulerTimesteps
@@ -207,7 +207,7 @@ def denoise_image_loop_numpy(
     current = latents.astype(np.float32)
     steps: list[CFGDenoiseStepResult] = []
     total_steps = schedule.num_inference_steps if max_steps is None else min(max_steps, schedule.num_inference_steps)
-    for _ in range(total_steps):
+    for step_number in range(1, total_steps + 1):
         timestep = float(schedule.timesteps[state.step_index])
         result = denoise_image_cfg_step_numpy(
             model=model,
@@ -237,15 +237,24 @@ def predict_image_velocity_mlx(
     latents,
     timestep: float,
     layer_count: int | None = None,
+    text_context: TextContextMlx | None = None,
 ) -> VelocityPredictionMlxResult:
     patched = patchify_latents_mlx(latents, patch_size=model.config.latent_patch_size)
-    pred_patch_tokens = model.forward_text_vision_mlx(
-        input_ids=input_ids,
-        patch_tokens=patched.tokens,
-        position_ids=packed.position_ids,
-        timestep=timestep,
-        layer_count=layer_count,
-    )
+    if text_context is None:
+        pred_patch_tokens = model.forward_text_vision_mlx(
+            input_ids=input_ids,
+            patch_tokens=patched.tokens,
+            position_ids=packed.position_ids,
+            timestep=timestep,
+            layer_count=layer_count,
+        )
+    else:
+        pred_patch_tokens = model.forward_vision_with_text_context_mlx(
+            patch_tokens=patched.tokens,
+            position_ids=packed.position_ids,
+            timestep=timestep,
+            text_context=text_context,
+        )
     velocity_patched = PatchifiedLatentsMlx(
         tokens=pred_patch_tokens,
         original_shape=patched.original_shape,
@@ -272,6 +281,8 @@ def denoise_image_cfg_step_mlx(
     timestep: float,
     guidance: float,
     layer_count: int | None = None,
+    cond_text_context: TextContextMlx | None = None,
+    uncond_text_context: TextContextMlx | None = None,
 ) -> CFGDenoiseStepMlxResult:
     import mlx.core as mx
 
@@ -282,6 +293,7 @@ def denoise_image_cfg_step_mlx(
         latents=latents,
         timestep=timestep,
         layer_count=layer_count,
+        text_context=cond_text_context,
     )
     uncond = None
     velocity = cond.velocity_latents
@@ -293,6 +305,7 @@ def denoise_image_cfg_step_mlx(
             latents=latents,
             timestep=timestep,
             layer_count=layer_count,
+            text_context=uncond_text_context,
         )
         velocity = uncond.velocity_latents + guidance * (cond.velocity_latents - uncond.velocity_latents)
 
@@ -324,6 +337,7 @@ def denoise_image_loop_mlx(
     layer_count: int | None = None,
     max_steps: int | None = None,
     on_step: Callable[[int, int, CFGDenoiseStepMlxResult], None] | None = None,
+    keep_steps: bool = False,
 ) -> DenoiseLoopMlxResult:
     import mlx.core as mx
 
@@ -331,7 +345,19 @@ def denoise_image_loop_mlx(
     current = latents.astype(mx.float32)
     steps: list[CFGDenoiseStepMlxResult] = []
     total_steps = schedule.num_inference_steps if max_steps is None else min(max_steps, schedule.num_inference_steps)
-    for _ in range(total_steps):
+    cond_text_context = model.precompute_text_context_mlx(
+        input_ids=packed_prompt.tokens.cond_input_ids,
+        position_ids=packed_prompt.cond_packed.position_ids,
+        layer_count=layer_count,
+    )
+    uncond_text_context = None
+    if guidance != 1.0:
+        uncond_text_context = model.precompute_text_context_mlx(
+            input_ids=packed_prompt.tokens.uncond_input_ids,
+            position_ids=packed_prompt.uncond_packed.position_ids,
+            layer_count=layer_count,
+        )
+    for step_number in range(1, total_steps + 1):
         timestep = float(schedule.timesteps[state.step_index])
         result = denoise_image_cfg_step_mlx(
             model=model,
@@ -343,11 +369,16 @@ def denoise_image_loop_mlx(
             timestep=timestep,
             guidance=guidance,
             layer_count=layer_count,
+            cond_text_context=cond_text_context,
+            uncond_text_context=uncond_text_context,
         )
         current = result.latents
-        steps.append(result)
+        mx.eval(current)
+        mx.clear_cache()
+        if keep_steps:
+            steps.append(result)
         if on_step is not None:
-            on_step(len(steps), total_steps, result)
+            on_step(step_number, total_steps, result)
     return DenoiseLoopMlxResult(
         latents=current,
         steps=steps,

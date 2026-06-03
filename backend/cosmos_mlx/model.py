@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -82,6 +83,19 @@ class TransformerForwardResult:
     timestep: float
 
 
+@dataclass(frozen=True)
+class TextLayerContextMlx:
+    key: Any
+    value: Any
+
+
+@dataclass(frozen=True)
+class TextContextMlx:
+    layer_contexts: tuple[TextLayerContextMlx, ...]
+    und_len: int
+    layers_run: int
+
+
 class Cosmos3T2IModel:
     """Image-only Cosmos3 transformer wrapper for Q8 weights.
 
@@ -94,6 +108,8 @@ class Cosmos3T2IModel:
     def __init__(self, config: Cosmos3T2IConfig, weights: Q8TensorStore | None = None):
         self.config = config
         self.weights = weights
+        self._token_embedding_mlx_cache: dict[tuple[int, ...], object] = {}
+        self._rotary_mlx_cache: dict[tuple[tuple[int, ...], str, bytes], tuple[object, object]] = {}
 
     @classmethod
     def from_q8_model_dir(cls, model_dir: str | Path) -> "Cosmos3T2IModel":
@@ -180,7 +196,10 @@ class Cosmos3T2IModel:
     def token_embeddings_mlx(self, input_ids: list[int] | np.ndarray):
         import mlx.core as mx
 
-        return mx.array(self.token_embeddings_numpy(input_ids))
+        ids = tuple(int(value) for value in np.asarray(input_ids, dtype=np.int64).reshape(-1))
+        if ids not in self._token_embedding_mlx_cache:
+            self._token_embedding_mlx_cache[ids] = mx.array(self.token_embeddings_numpy(np.asarray(ids, dtype=np.int64)))
+        return self._token_embedding_mlx_cache[ids]
 
     def rotary_embeddings_numpy(self, position_ids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         return mrope_cos_sin_numpy(
@@ -193,8 +212,12 @@ class Cosmos3T2IModel:
     def rotary_embeddings_mlx(self, position_ids: np.ndarray):
         import mlx.core as mx
 
-        cos, sin = self.rotary_embeddings_numpy(position_ids)
-        return mx.array(cos), mx.array(sin)
+        positions = np.ascontiguousarray(position_ids)
+        key = (tuple(int(dim) for dim in positions.shape), str(positions.dtype), positions.tobytes())
+        if key not in self._rotary_mlx_cache:
+            cos, sin = self.rotary_embeddings_numpy(positions)
+            self._rotary_mlx_cache[key] = (mx.array(cos), mx.array(sin))
+        return self._rotary_mlx_cache[key]
 
     def gen_attention_projection_shapes_numpy(
         self,
@@ -294,6 +317,81 @@ class Cosmos3T2IModel:
                 und_hidden,
                 gen_hidden,
                 rotary_und=rotary_und,
+                rotary_gen=rotary_gen,
+            )
+        return self.predict_patch_tokens_mlx(gen_hidden)
+
+    def precompute_text_context_mlx(
+        self,
+        *,
+        input_ids: list[int] | np.ndarray,
+        position_ids: np.ndarray,
+        layer_start: int = 0,
+        layer_count: int | None = None,
+    ) -> TextContextMlx:
+        if self.weights is None:
+            raise RuntimeError("Model was created without weights.")
+        ids = np.asarray(input_ids, dtype=np.int64).reshape(-1)
+        if layer_count is None:
+            layer_count = self.config.num_hidden_layers - layer_start
+        if layer_start < 0 or layer_start > self.config.num_hidden_layers:
+            raise ValueError(f"layer_start out of range: {layer_start}")
+        if layer_count < 0 or layer_start + layer_count > self.config.num_hidden_layers:
+            raise ValueError(f"layer_count out of range: {layer_count}")
+        if position_ids.shape[1] < ids.shape[0]:
+            raise RuntimeError(f"position_ids must include {ids.shape[0]} text positions, got {position_ids.shape}.")
+
+        import mlx.core as mx
+
+        und_hidden = self.token_embeddings_mlx(ids)
+        rotary_und = self.rotary_embeddings_mlx(position_ids[:, : ids.shape[0]])
+        contexts: list[TextLayerContextMlx] = []
+        for layer_idx in range(layer_start, layer_start + layer_count):
+            und_hidden, text_k, text_v = self.decoder_layer(layer_idx).forward_und_context_mlx(
+                self.weights,
+                und_hidden,
+                rotary_und=rotary_und,
+            )
+            contexts.append(TextLayerContextMlx(key=text_k, value=text_v))
+        arrays = [array for context in contexts for array in (context.key, context.value)]
+        if arrays:
+            mx.eval(*arrays)
+        return TextContextMlx(
+            layer_contexts=tuple(contexts),
+            und_len=int(ids.shape[0]),
+            layers_run=layer_count,
+        )
+
+    def forward_vision_with_text_context_mlx(
+        self,
+        *,
+        patch_tokens,
+        position_ids: np.ndarray,
+        timestep: float,
+        text_context: TextContextMlx,
+        layer_start: int = 0,
+    ):
+        import mlx.core as mx
+
+        if self.weights is None:
+            raise RuntimeError("Model was created without weights.")
+        if len(patch_tokens.shape) != 3:
+            raise RuntimeError(f"patch_tokens must have shape [B, N, D], got {patch_tokens.shape}.")
+        if position_ids.shape[1] != text_context.und_len + int(patch_tokens.shape[1]):
+            raise RuntimeError(
+                "position_ids length must match cached text length plus patch tokens: "
+                f"{position_ids.shape[1]} vs {text_context.und_len}+{int(patch_tokens.shape[1])}."
+            )
+        gen_hidden = self.project_in_mlx(patch_tokens)
+        time_embedding = mx.array(self.time_embedding_numpy(np.array([float(timestep)], dtype=np.float32)))
+        gen_hidden = gen_hidden + time_embedding[:, None, :]
+        rotary_gen = self.rotary_embeddings_mlx(position_ids[:, text_context.und_len :])
+        for offset, context in enumerate(text_context.layer_contexts):
+            gen_hidden = self.decoder_layer(layer_start + offset).forward_gen_with_context_mlx(
+                self.weights,
+                gen_hidden,
+                text_k=context.key,
+                text_v=context.value,
                 rotary_gen=rotary_gen,
             )
         return self.predict_patch_tokens_mlx(gen_hidden)

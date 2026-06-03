@@ -364,7 +364,9 @@ class WanVAEStore:
         out_channels = int(hidden.shape[1])
         return hidden.reshape(batch, frames, out_channels, height * 2, width * 2).transpose(0, 2, 1, 3, 4)
 
-    def upsample3d_numpy(self, x: np.ndarray, prefix: str) -> np.ndarray:
+    def upsample3d_numpy(self, x: np.ndarray, prefix: str, *, first_chunk: bool = False) -> np.ndarray:
+        if first_chunk:
+            return self.upsample2d_numpy(x, prefix)
         batch, channels, frames, height, width = (int(dim) for dim in x.shape)
         hidden = causal_conv3d_numpy(
             x,
@@ -377,9 +379,11 @@ class WanVAEStore:
         hidden = hidden.reshape(batch, channels, frames * 2, height, width)
         return self.upsample2d_numpy(hidden, prefix)
 
-    def upsample3d_mlx(self, x, prefix: str):
+    def upsample3d_mlx(self, x, prefix: str, *, first_chunk: bool = False):
         import mlx.core as mx
 
+        if first_chunk:
+            return self.upsample2d_mlx(x, prefix)
         batch, channels, frames, height, width = (int(dim) for dim in x.shape)
         hidden = causal_conv3d_mlx(
             x,
@@ -392,16 +396,16 @@ class WanVAEStore:
         hidden = hidden.reshape(batch, channels, frames * 2, height, width)
         return self.upsample2d_mlx(hidden, prefix)
 
-    def upsample_numpy(self, x: np.ndarray, block_idx: int) -> np.ndarray:
+    def upsample_numpy(self, x: np.ndarray, block_idx: int, *, first_chunk: bool = False) -> np.ndarray:
         prefix = f"decoder.up_blocks.{block_idx}.upsampler"
         if f"{prefix}.time_conv.weight" in self.tensor_index:
-            return self.upsample3d_numpy(x, prefix)
+            return self.upsample3d_numpy(x, prefix, first_chunk=first_chunk)
         return self.upsample2d_numpy(x, prefix)
 
-    def upsample_mlx(self, x, block_idx: int):
+    def upsample_mlx(self, x, block_idx: int, *, first_chunk: bool = False):
         prefix = f"decoder.up_blocks.{block_idx}.upsampler"
         if f"{prefix}.time_conv.weight" in self.tensor_index:
-            return self.upsample3d_mlx(x, prefix)
+            return self.upsample3d_mlx(x, prefix, first_chunk=first_chunk)
         return self.upsample2d_mlx(x, prefix)
 
     def dup_up3d_numpy(
@@ -463,7 +467,7 @@ class WanVAEStore:
         upsampler_prefix = f"{prefix}.upsampler"
         if f"{upsampler_prefix}.resample.1.weight" not in self.tensor_index:
             return hidden
-        hidden = self.upsample_numpy(hidden, block_idx)
+        hidden = self.upsample_numpy(hidden, block_idx, first_chunk=first_chunk)
         out_channels = int(hidden.shape[1])
         factor_t = 2 if f"{upsampler_prefix}.time_conv.weight" in self.tensor_index else 1
         return hidden + self.dup_up3d_numpy(
@@ -485,7 +489,7 @@ class WanVAEStore:
         upsampler_prefix = f"{prefix}.upsampler"
         if f"{upsampler_prefix}.resample.1.weight" not in self.tensor_index:
             return hidden
-        hidden = self.upsample_mlx(hidden, block_idx)
+        hidden = self.upsample_mlx(hidden, block_idx, first_chunk=first_chunk)
         out_channels = int(hidden.shape[1])
         factor_t = 2 if f"{upsampler_prefix}.time_conv.weight" in self.tensor_index else 1
         return hidden + self.dup_up3d_mlx(
@@ -528,31 +532,31 @@ class WanVAEStore:
     def postprocess_image_mlx(self, video, *, batch_index: int = 0, frame_index: int = 0):
         return vae_video_frame_to_uint8_mlx(video, batch_index=batch_index, frame_index=frame_index)
 
-    def decode_partial_numpy(self, latents: np.ndarray, *, up_blocks: int = 0) -> np.ndarray:
+    def decode_partial_numpy(self, latents: np.ndarray, *, up_blocks: int = 0, first_chunk: bool = True) -> np.ndarray:
         if up_blocks < 0 or up_blocks > len(self.config.dim_mult):
             raise ValueError(f"up_blocks out of range: {up_blocks}")
         hidden = self.decode_initial_numpy(latents)
         hidden = self.decoder_mid_block_numpy(hidden)
         for block_idx in range(up_blocks):
-            hidden = self.residual_up_block_numpy(hidden, block_idx)
+            hidden = self.residual_up_block_numpy(hidden, block_idx, first_chunk=first_chunk)
         return hidden
 
-    def decode_partial_mlx(self, latents, *, up_blocks: int = 0):
+    def decode_partial_mlx(self, latents, *, up_blocks: int = 0, first_chunk: bool = True):
         if up_blocks < 0 or up_blocks > len(self.config.dim_mult):
             raise ValueError(f"up_blocks out of range: {up_blocks}")
         hidden = self.decode_initial_mlx(latents)
         hidden = self.decoder_mid_block_mlx(hidden)
         for block_idx in range(up_blocks):
-            hidden = self.residual_up_block_mlx(hidden, block_idx)
+            hidden = self.residual_up_block_mlx(hidden, block_idx, first_chunk=first_chunk)
         return hidden
 
     def decode_numpy(self, latents: np.ndarray, *, unpatchify: bool = True) -> np.ndarray:
-        hidden = self.decode_partial_numpy(latents, up_blocks=len(self.config.dim_mult))
+        hidden = self.decode_partial_numpy(latents, up_blocks=len(self.config.dim_mult), first_chunk=True)
         raw = self.decoder_output_head_numpy(hidden)
         return self.unpatchify_output_numpy(raw) if unpatchify else raw
 
     def decode_mlx(self, latents, *, unpatchify: bool = True):
-        hidden = self.decode_partial_mlx(latents, up_blocks=len(self.config.dim_mult))
+        hidden = self.decode_partial_mlx(latents, up_blocks=len(self.config.dim_mult), first_chunk=True)
         raw = self.decoder_output_head_mlx(hidden)
         return self.unpatchify_output_mlx(raw) if unpatchify else raw
 

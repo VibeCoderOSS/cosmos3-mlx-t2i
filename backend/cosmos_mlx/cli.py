@@ -37,12 +37,18 @@ def build_parser() -> argparse.ArgumentParser:
     generate.add_argument("--output", required=True)
     generate.add_argument("--height", type=int, default=720)
     generate.add_argument("--width", type=int, default=1280)
-    generate.add_argument("--steps", type=int, default=30)
+    generate.add_argument("--steps", type=int, default=50)
     generate.add_argument("--guidance", type=float, default=4.0)
     generate.add_argument("--seed", type=int, default=1143)
     generate.add_argument("--enable-experimental-mlx", action="store_true")
     generate.add_argument("--layer-count", type=int, default=None)
     generate.add_argument("--preflight-only", action="store_true")
+    generate.add_argument(
+        "--cache-qweights",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Keep quantized MLX weight arrays resident across denoising steps.",
+    )
 
     inspect = sub.add_parser("inspect")
     inspect.add_argument("--model-path", default="models/cosmos3-super-q8")
@@ -99,6 +105,7 @@ def main(argv: list[str] | None = None) -> int:
             enable_experimental_mlx=args.enable_experimental_mlx,
             layer_count=args.layer_count,
             preflight_only=args.preflight_only,
+            cache_qweights=args.cache_qweights,
         )
         try:
             image_path = generate_image(options, emit)

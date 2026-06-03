@@ -14,6 +14,11 @@ def main() -> int:
         name = "layers.0.self_attn.to_q.weight"
         qweight = store.get_quantized_weight(name)
         assert qweight.qweight.shape == (256, 16)
+        assert store.cache_mlx_quantized is False
+        store.set_cache_mlx_quantized(True)
+        assert store.cache_mlx_quantized is True
+        store.set_cache_mlx_quantized(False)
+        assert store.cache_mlx_quantized is False
         x = np.linspace(-1.0, 1.0, 2 * 64, dtype=np.float32).reshape(2, 64)
         y = store.linear_numpy(x, name)
         reference = x @ qweight.dequantize_numpy().T

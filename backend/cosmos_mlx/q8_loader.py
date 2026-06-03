@@ -33,7 +33,7 @@ class QuantizedWeight:
 
 
 class Q8TensorStore:
-    def __init__(self, model_dir: str | Path):
+    def __init__(self, model_dir: str | Path, *, cache_mlx_quantized: bool = False):
         self.model_dir = Path(model_dir).expanduser().resolve()
         self.manifest_path = self.model_dir / "mlx_manifest.json"
         if not self.manifest_path.exists():
@@ -43,11 +43,20 @@ class Q8TensorStore:
         self._validate_q8()
         self.tensor_index: dict[str, dict[str, Any]] = self.manifest.get("tensors", {})
         self._open_shards: dict[str, Any] = {}
+        self._array_cache: dict[str, np.ndarray] = {}
+        self._quantized_cache: dict[str, QuantizedWeight] = {}
+        self._mlx_array_cache: dict[str, Any] = {}
+        self._mlx_quantized_cache: dict[str, tuple[Any, Any, Any]] = {}
+        self.cache_mlx_quantized = cache_mlx_quantized
 
     def close(self) -> None:
         for shard in self._open_shards.values():
             shard.__exit__(None, None, None)
         self._open_shards.clear()
+        self._array_cache.clear()
+        self._quantized_cache.clear()
+        self._mlx_array_cache.clear()
+        self._mlx_quantized_cache.clear()
 
     def __enter__(self) -> "Q8TensorStore":
         return self
@@ -90,7 +99,21 @@ class Q8TensorStore:
         info = self.tensor_info(name)
         if info.get("quantized"):
             raise RuntimeError(f"Tensor is quantized; use get_quantized_weight: {name}")
-        return np.array(self._shard(info["file"]).get_tensor(name), copy=False)
+        if name not in self._array_cache:
+            self._array_cache[name] = np.array(self._shard(info["file"]).get_tensor(name), copy=False)
+        return self._array_cache[name]
+
+    def get_mlx_array(self, name: str):
+        import mlx.core as mx
+
+        if name not in self._mlx_array_cache:
+            self._mlx_array_cache[name] = mx.array(self.get_array(name))
+        return self._mlx_array_cache[name]
+
+    def set_cache_mlx_quantized(self, enabled: bool) -> None:
+        self.cache_mlx_quantized = enabled
+        if not enabled:
+            self._mlx_quantized_cache.clear()
 
     def get_rows(self, name: str, row_indices: np.ndarray | list[int]) -> np.ndarray:
         info = self.tensor_info(name)
@@ -111,8 +134,10 @@ class Q8TensorStore:
         info = self.tensor_info(name)
         if not info.get("quantized"):
             raise RuntimeError(f"Tensor is not quantized: {name}")
+        if name in self._quantized_cache:
+            return self._quantized_cache[name]
         shard = self._shard(info["file"])
-        return QuantizedWeight(
+        weight = QuantizedWeight(
             name=name,
             shape=tuple(int(dim) for dim in info["shape"]),
             qweight=np.array(shard.get_tensor(info["qweight"]), copy=False),
@@ -121,6 +146,8 @@ class Q8TensorStore:
             group_size=self.group_size,
             bits=self.bits,
         )
+        self._quantized_cache[name] = weight
+        return weight
 
     def linear_numpy(self, x: np.ndarray, weight_name: str) -> np.ndarray:
         weight = self.get_quantized_weight(weight_name).dequantize_numpy()
@@ -130,9 +157,18 @@ class Q8TensorStore:
         import mlx.core as mx
 
         weight = self.get_quantized_weight(weight_name)
-        qweight = mx.array(weight.qweight)
-        scales = mx.array(weight.scales)
-        biases = mx.array(weight.biases)
+        if self.cache_mlx_quantized:
+            if weight_name not in self._mlx_quantized_cache:
+                self._mlx_quantized_cache[weight_name] = (
+                    mx.array(weight.qweight),
+                    mx.array(weight.scales),
+                    mx.array(weight.biases),
+                )
+            qweight, scales, biases = self._mlx_quantized_cache[weight_name]
+        else:
+            qweight = mx.array(weight.qweight)
+            scales = mx.array(weight.scales)
+            biases = mx.array(weight.biases)
         return mx.quantized_matmul(
             x,
             qweight,
