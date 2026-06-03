@@ -34,13 +34,15 @@ def build_parser() -> argparse.ArgumentParser:
     generate = sub.add_parser("generate")
     generate.add_argument("--model-path", required=True)
     generate.add_argument("--prompt", required=True)
+    generate.add_argument("--negative-prompt", default=None)
     generate.add_argument("--output", required=True)
-    generate.add_argument("--height", type=int, default=720)
-    generate.add_argument("--width", type=int, default=1280)
-    generate.add_argument("--steps", type=int, default=50)
+    generate.add_argument("--height", type=int, default=1024)
+    generate.add_argument("--width", type=int, default=1024)
+    generate.add_argument("--steps", type=int, default=60)
     generate.add_argument("--guidance", type=float, default=4.0)
     generate.add_argument("--seed", type=int, default=1143)
-    generate.add_argument("--enable-experimental-mlx", action="store_true")
+    generate.add_argument("--enable-mlx-generation", action="store_true", dest="enable_mlx_generation")
+    generate.add_argument("--enable-experimental-mlx", action="store_true", dest="enable_mlx_generation", help=argparse.SUPPRESS)
     generate.add_argument("--layer-count", type=int, default=None)
     generate.add_argument("--preflight-only", action="store_true")
     generate.add_argument(
@@ -57,8 +59,8 @@ def build_parser() -> argparse.ArgumentParser:
     prompt_pack.add_argument("--model-path", default="models/cosmos3-super-q8")
     prompt_pack.add_argument("--prompt", required=True)
     prompt_pack.add_argument("--negative-prompt", default=None)
-    prompt_pack.add_argument("--height", type=int, default=720)
-    prompt_pack.add_argument("--width", type=int, default=1280)
+    prompt_pack.add_argument("--height", type=int, default=1024)
+    prompt_pack.add_argument("--width", type=int, default=1024)
 
     return parser
 
@@ -96,13 +98,14 @@ def main(argv: list[str] | None = None) -> int:
         options = GenerateOptions(
             model_path=args.model_path,
             prompt=args.prompt,
+            negative_prompt=args.negative_prompt,
             output=args.output,
             height=args.height,
             width=args.width,
             steps=args.steps,
             guidance=args.guidance,
             seed=args.seed,
-            enable_experimental_mlx=args.enable_experimental_mlx,
+            enable_mlx_generation=args.enable_mlx_generation,
             layer_count=args.layer_count,
             preflight_only=args.preflight_only,
             cache_qweights=args.cache_qweights,

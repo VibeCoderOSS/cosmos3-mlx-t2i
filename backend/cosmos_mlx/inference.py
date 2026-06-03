@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import gc
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,17 +20,52 @@ from .vae import WanVAEStore, save_vae_image_mlx
 Emit = Callable[[dict], None]
 
 
+def gb(value: int | float | None) -> float | None:
+    if value is None:
+        return None
+    return round(float(value) / (1024**3), 2)
+
+
+def mlx_memory_snapshot(mx_module=None) -> dict | None:
+    try:
+        mx = mx_module
+        if mx is None:
+            import mlx.core as mx
+
+        active = int(mx.metal.get_active_memory())
+        cache = int(mx.metal.get_cache_memory())
+        peak = int(mx.metal.get_peak_memory())
+    except Exception:
+        return None
+    current = active + cache
+    peak_used = max(current, peak)
+    return {
+        "scope": "mlx-metal",
+        "active_bytes": active,
+        "cache_bytes": cache,
+        "used_bytes": current,
+        "peak_bytes": peak,
+        "peak_used_bytes": peak_used,
+        "active_gb": gb(active),
+        "cache_gb": gb(cache),
+        "used_gb": gb(current),
+        "peak_gb": gb(peak),
+        "peak_used_gb": gb(peak_used),
+    }
+
+
 @dataclass(frozen=True)
 class GenerateOptions:
     model_path: str
     prompt: str
     output: str
-    height: int = 720
-    width: int = 1280
-    steps: int = 50
+    negative_prompt: str | None = None
+    height: int = 1024
+    width: int = 1024
+    steps: int = 60
     guidance: float = 4.0
     seed: int = 1143
-    enable_experimental_mlx: bool = False
+    enable_mlx_generation: bool = False
     layer_count: int | None = None
     preflight_only: bool = False
     cache_qweights: bool = True
@@ -79,6 +115,7 @@ def generate_image(options: GenerateOptions, emit: Emit) -> str:
         packed = pack_prompt(
             model_path,
             options.prompt,
+            negative_prompt=options.negative_prompt,
             height=options.height,
             width=options.width,
         )
@@ -213,23 +250,27 @@ def generate_image(options: GenerateOptions, emit: Emit) -> str:
         if options.preflight_only:
             raise RuntimeError("Generation preflight completed.")
 
-        final_generation_enabled = bool(manifest.get("inference_ready", False)) or options.enable_experimental_mlx
+        final_generation_enabled = bool(manifest.get("inference_ready", False)) or options.enable_mlx_generation
         if not final_generation_enabled:
             raise RuntimeError(
                 "Generation preflight completed, but final image generation is gated off until "
                 "full-resolution 64-layer MLX denoising and Wan VAE decode are verified on Metal."
             )
-        if options.enable_experimental_mlx and not manifest.get("inference_ready", False):
+        if options.enable_mlx_generation and not manifest.get("inference_ready", False):
             emit(
                 {
                     "type": "log",
                     "level": "warn",
-                    "message": "Experimental MLX generation enabled before inference_ready verification.",
+                    "message": "MLX image generation enabled before manifest inference_ready verification.",
                 }
             )
 
         import mlx.core as mx
 
+        try:
+            mx.metal.reset_peak_memory()
+        except Exception:
+            pass
         model.weights.set_cache_mlx_quantized(options.cache_qweights)
         layer_message = "all layers" if options.layer_count is None else f"{options.layer_count} layers"
         emit(
@@ -240,27 +281,59 @@ def generate_image(options: GenerateOptions, emit: Emit) -> str:
                     f"running {schedule.num_inference_steps} MLX steps at guidance={options.guidance:g}, "
                     f"{layer_message}, qweight_cache={'on' if options.cache_qweights else 'off'}"
                 ),
+                "memory": mlx_memory_snapshot(mx),
             }
         )
-        denoise_started = time.perf_counter()
-        last_step_time = denoise_started
+        eta_started: float | None = None
+        last_step_time: float | None = None
 
         def emit_step(index: int, total: int, result) -> None:
-            nonlocal last_step_time
+            nonlocal eta_started, last_step_time
             now = time.perf_counter()
-            step_seconds = now - last_step_time
-            elapsed = now - denoise_started
-            remaining = (elapsed / index) * (total - index) if index else 0.0
+            if eta_started is None:
+                eta_started = now
+                last_step_time = now
+                payload = {
+                    "index": index,
+                    "total": total,
+                    "timestep": float(result.timestep),
+                    "scheduler_step": result.scheduler_step,
+                    "warmup": True,
+                    "progress": index / total,
+                }
+                message = (
+                    f"step {index}/{total}, timestep={result.timestep:.0f}, "
+                    f"scheduler_step={result.scheduler_step}, warmup=done"
+                )
+            else:
+                step_seconds = now - (last_step_time or now)
+                measured_steps = max(index - 1, 1)
+                elapsed = now - eta_started
+                remaining = (elapsed / measured_steps) * (total - index)
+                payload = {
+                    "index": index,
+                    "total": total,
+                    "timestep": float(result.timestep),
+                    "scheduler_step": result.scheduler_step,
+                    "warmup": False,
+                    "progress": index / total,
+                    "step_seconds": step_seconds,
+                    "elapsed_seconds": elapsed,
+                    "eta_seconds": remaining,
+                }
+                message = (
+                    f"step {index}/{total}, timestep={result.timestep:.0f}, "
+                    f"scheduler_step={result.scheduler_step}, "
+                    f"step={step_seconds:.1f}s, elapsed={elapsed:.1f}s, eta={remaining:.1f}s"
+                )
             last_step_time = now
             emit(
                 {
                     "type": "progress",
                     "stage": "denoise_step",
-                    "message": (
-                        f"step {index}/{total}, timestep={result.timestep:.0f}, "
-                        f"scheduler_step={result.scheduler_step}, "
-                        f"step={step_seconds:.1f}s, elapsed={elapsed:.1f}s, eta={remaining:.1f}s"
-                    ),
+                    "message": message,
+                    "memory": mlx_memory_snapshot(mx),
+                    **payload,
                 }
             )
 
@@ -277,12 +350,25 @@ def generate_image(options: GenerateOptions, emit: Emit) -> str:
         final_latents = denoised.latents
         mx.eval(final_latents)
         del denoised
+        model.weights.close()
+        model._token_embedding_mlx_cache.clear()
+        model._rotary_mlx_cache.clear()
+        gc.collect()
         mx.clear_cache()
+        emit(
+            {
+                "type": "progress",
+                "stage": "release",
+                "message": "released transformer and QWeight caches before Wan VAE decode",
+                "memory": mlx_memory_snapshot(mx),
+            }
+        )
         emit(
             {
                 "type": "progress",
                 "stage": "decode",
                 "message": "decoding final latents with Wan VAE on MLX",
+                "memory": mlx_memory_snapshot(mx),
             }
         )
         decoded_video = vae.decode_mlx(final_latents)
@@ -292,6 +378,7 @@ def generate_image(options: GenerateOptions, emit: Emit) -> str:
                 "type": "progress",
                 "stage": "save",
                 "message": f"wrote {image_path}",
+                "memory": mlx_memory_snapshot(mx),
             }
         )
         return image_path

@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import os
+
 from cosmos_mlx.prompt import pack_prompt, tokenize_prompt
 
 
 def main() -> int:
-    model_dir = "models/cosmos3-super-q8"
+    model_dir = os.environ.get("COSMOS_TEST_MODEL_DIR", "models/cosmos3-super-q8")
     prompt = "A clean robotics laboratory with a metallic robot arm."
     tokens = tokenize_prompt(model_dir, prompt, height=720, width=1280, num_frames=1)
+    explicit_no_system = tokenize_prompt(model_dir, prompt, height=720, width=1280, num_frames=1, use_system_prompt=False)
+    explicit_system = tokenize_prompt(model_dir, prompt, height=720, width=1280, num_frames=1, use_system_prompt=True)
+    assert tokens.cond_input_ids == explicit_no_system.cond_input_ids
+    assert tokens.cond_input_ids != explicit_system.cond_input_ids
     assert tokens.cond_input_ids[-2] == tokens.eos_token_id
     assert tokens.cond_input_ids[-1] == tokens.start_of_generation_id
     assert tokens.uncond_input_ids[-2] == tokens.eos_token_id

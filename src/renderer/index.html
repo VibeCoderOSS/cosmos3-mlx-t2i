@@ -7,156 +7,331 @@
     <link rel="stylesheet" href="./styles.css">
   </head>
   <body>
-    <main class="app-shell">
-      <header class="topbar">
+    <div class="studio-shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true"><img class="icon-img invert-icon" src="./icons/sparkles.svg" alt=""></div>
+          <span>ImageGen Studio</span>
+        </div>
+
+        <nav class="side-nav" aria-label="Main navigation">
+          <button class="nav-item active" type="button" data-view="generation"><img class="nav-icon icon-img" src="./icons/home.svg" alt="" aria-hidden="true">Generation</button>
+          <button class="nav-item" type="button" data-view="api"><img class="nav-icon icon-img" src="./icons/code-2.svg" alt="" aria-hidden="true">Server API-Mode</button>
+          <button class="nav-item" type="button" data-view="gallery"><img class="nav-icon icon-img" src="./icons/image.svg" alt="" aria-hidden="true">Gallery</button>
+          <button class="nav-item" type="button" data-view="settings"><img class="nav-icon icon-img" src="./icons/settings.svg" alt="" aria-hidden="true">Settings</button>
+        </nav>
+
+        <div class="sidebar-spacer"></div>
+
+        <section class="sidebar-status">
+          <div><span>System</span><strong id="serverStatus">Checking</strong></div>
+          <div><span>Server</span><strong id="apiSideStatus">Inactive</strong></div>
+          <div><span>Queue</span><strong id="queueStatus">0 / 1</strong></div>
+          <button id="toggleLog" class="sidebar-button icon-only" type="button" title="View logs" aria-label="View logs"><img class="icon-img" src="./icons/logs.svg" alt="" aria-hidden="true"></button>
+        </section>
+
+        <label class="dark-toggle">
+          <span>Dark Mode</span>
+          <input id="darkModeToggle" type="checkbox">
+          <span class="toggle-ui"></span>
+        </label>
+      </aside>
+
+      <main class="workspace">
+        <header class="workspace-topbar">
+          <div>
+            <h1 id="viewTitle">Generation</h1>
+            <p id="viewSubtitle">Create images with Cosmos3 Super Q8 on MLX.</p>
+          </div>
+          <button class="memory-pill" id="memoryPill" type="button" data-view-jump="settings">
+            <img class="icon-img" src="./icons/memory-stick.svg" alt="" aria-hidden="true">
+            <span>App Memory</span>
+            <span class="memory-meter" aria-hidden="true"><span id="memoryFill"></span></span>
+            <strong id="memoryText">Checking</strong>
+          </button>
+        </header>
+
+        <section class="view active" id="view-generation" data-title="Generation" data-subtitle="Create images with Cosmos3 Super Q8 on MLX.">
+          <div class="generation-layout">
+            <form class="card composer-card" id="generateForm">
+              <div class="card-head">
+                <div>
+                  <h2>Generation</h2>
+                  <span>Text-to-image parameters</span>
+                </div>
+                <button class="subtle-button text-icon-button" id="clearPrompt" type="button"><img class="icon-img" src="./icons/rotate-ccw.svg" alt="" aria-hidden="true">Clear</button>
+              </div>
+
+              <label class="text-field">
+                <span>Prompt <small id="promptCount">0 / 2000</small></span>
+                <textarea id="prompt" maxlength="2000" rows="4" placeholder="Describe the image you want to generate...">A photorealistic cinematic portrait of a young woman with long brown hair wearing a small gold crown, seated on a black sofa in an elegant modern apartment. She wears a clean white T-shirt with large centered black printed text on the front that reads exactly "Local AI is King", with the lettering crisp, sharp, and fully readable. Behind her, a floor-to-ceiling glass window reveals the ocean at sunset, warm golden light reflecting on the water, soft interior shadows, high-end editorial photography, natural skin texture with realistic pores, sharp focus, 50mm lens, detailed fabric, refined composition.</textarea>
+              </label>
+
+              <label class="text-field">
+                <span>Negative Prompt <small id="negativeCount">0 / 2000</small></span>
+                <input id="negativePrompt" maxlength="2000" value="waxy skin, plastic skin, over-smoothed face, blurry fine details, smeared small details, distorted small accessories, malformed anatomy, misspelled lettering, illegible lettering, random text, watermark, signature" placeholder="low quality, blurry, watermark">
+              </label>
+
+              <section class="parameters-card">
+                <div class="parameter-grid two">
+                  <label>
+                    Model
+                    <select id="modelSelect">
+                      <option>Cosmos3 Super Q8</option>
+                    </select>
+                  </label>
+                  <label>
+                    Seed
+                    <div class="seed-row">
+                      <input id="seed" type="number" step="1" value="1143">
+                      <button id="randomSeed" class="icon-only" type="button" title="Random seed" aria-label="Random seed"><img class="icon-img" src="./icons/dice-5.svg" alt="" aria-hidden="true"></button>
+                    </div>
+                  </label>
+                </div>
+
+                <div class="slider-field">
+                  <label for="stepsRange">Steps</label>
+                  <input id="stepsRange" type="range" min="1" max="80" step="1" value="60">
+                  <input id="steps" type="number" min="1" max="80" step="1" value="60">
+                </div>
+
+                <div class="slider-field">
+                  <label for="guidanceRange">Guidance</label>
+                  <input id="guidanceRange" type="range" min="1" max="12" step="0.1" value="4.0">
+                  <input id="guidance" type="number" min="1" max="12" step="0.1" value="4.0">
+                </div>
+
+                <div class="segmented-field">
+                  <span>Size</span>
+                  <div class="segment-row" id="sizePresets">
+                    <button type="button" class="active" data-size="1024x1024">1024x1024</button>
+                    <button type="button" data-size="1280x1024">1280x1024</button>
+                    <button type="button" data-size="1360x1024">1360x1024</button>
+                    <button type="button" data-size="1536x1024">1536x1024</button>
+                    <button class="segment-icon-button" type="button" data-size="custom" title="Custom size" aria-label="Custom size"><img class="icon-img" src="./icons/ruler.svg" alt="" aria-hidden="true"></button>
+                  </div>
+                </div>
+
+                <div class="custom-size-row hidden" id="customSizeRow">
+                  <label>Width <input id="width" type="number" min="64" max="2048" step="8" value="1024"></label>
+                  <label>Height <input id="height" type="number" min="64" max="2048" step="8" value="1024"></label>
+                </div>
+
+                <div class="segmented-field">
+                  <span>Aspect Ratio</span>
+                  <div class="segment-row" id="aspectPresets">
+                    <button type="button" class="active" data-ratio="1:1">1:1</button>
+                    <button type="button" data-ratio="3:2">3:2</button>
+                    <button type="button" data-ratio="4:3">4:3</button>
+                    <button type="button" data-ratio="16:9">16:9</button>
+                    <button class="segment-icon-button" type="button" data-ratio="custom" title="Custom aspect ratio" aria-label="Custom aspect ratio"><img class="icon-img" src="./icons/crop.svg" alt="" aria-hidden="true"></button>
+                  </div>
+                </div>
+              </section>
+
+              <div class="form-actions">
+                <button class="generate-button text-icon-button" type="submit"><img class="icon-img invert-icon" src="./icons/sparkles.svg" alt="" aria-hidden="true">Generate</button>
+                <button class="icon-button icon-only" id="openSettingsFromGenerate" type="button" title="Settings" aria-label="Settings" data-view-jump="settings"><img class="icon-img" src="./icons/sliders-horizontal.svg" alt="" aria-hidden="true"></button>
+              </div>
+            </form>
+
+            <section class="preview-column">
+              <section class="card image-preview-card">
+                <div class="selected-preview" id="selectedPreview" role="button" tabindex="0" title="Open image preview" aria-label="Open image preview">
+                  <div class="selected-preview-frame">
+                    <img id="selectedImage" alt="">
+                  </div>
+                  <div class="empty-preview" id="selectedEmpty">No image generated yet</div>
+                </div>
+                <div class="preview-actions">
+                  <button id="revealSelected" class="icon-only" type="button" title="Show selected image in Finder" aria-label="Show selected image in Finder"><img class="icon-img" src="./icons/folder-search.svg" alt="" aria-hidden="true"></button>
+                  <button id="copySelectedPath" class="icon-only" type="button" title="Copy selected image path" aria-label="Copy selected image path"><img class="icon-img" src="./icons/copy.svg" alt="" aria-hidden="true"></button>
+                  <button id="deleteSelected" class="danger-button icon-only" type="button" title="Move selected image to Trash" aria-label="Move selected image to Trash"><img class="icon-img danger-icon" src="./icons/trash-2.svg" alt="" aria-hidden="true"></button>
+                  <button id="selectedMenuButton" class="icon-only" type="button" title="More image actions" aria-label="More image actions"><img class="icon-img" src="./icons/ellipsis.svg" alt="" aria-hidden="true"></button>
+                </div>
+              </section>
+
+              <section class="card generation-info-card">
+                <div class="card-head">
+                  <h2>Generation Info</h2>
+                  <span id="previewStatus">No image yet</span>
+                </div>
+                <dl class="info-list">
+                  <div><dt>Model</dt><dd>Cosmos3 Super Q8</dd></div>
+                  <div><dt>Steps</dt><dd id="infoSteps">50</dd></div>
+                  <div><dt>Guidance</dt><dd id="infoGuidance">4.0</dd></div>
+                  <div><dt>Seed</dt><dd id="infoSeed">1143</dd></div>
+                  <div><dt>Size</dt><dd id="infoSize">1024 x 1024</dd></div>
+                  <div><dt>Status</dt><dd id="progressTitle">Idle</dd></div>
+                </dl>
+                <div class="progress-area">
+                  <div class="progress-ring" id="progressRing" style="--progress: 0"><span id="progressPercent">0%</span></div>
+                  <div class="progress-copy">
+                    <span id="progressDetail">Ready for a generation run.</span>
+                    <div class="progress-track"><div id="stepProgress" class="progress-fill"></div></div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="card recent-card">
+                <div class="card-head">
+                  <h2>Recent Generations</h2>
+                  <button class="link-button icon-only" type="button" data-view-jump="gallery" title="Open gallery" aria-label="Open gallery"><img class="icon-img" src="./icons/expand.svg" alt="" aria-hidden="true"></button>
+                </div>
+                <div class="recent-strip" id="recentStrip"></div>
+              </section>
+            </section>
+          </div>
+        </section>
+
+        <section class="view" id="view-api" data-title="Server API-Mode" data-subtitle="Expose local image generation through a small HTTP API.">
+          <div class="split-view">
+            <section class="card api-card" id="apiPanel">
+              <div class="card-head">
+                <div>
+                  <h2>Server / API Status</h2>
+                  <span id="apiStatusText">Stopped</span>
+                </div>
+                <span id="apiBadge" class="health-badge">Stopped</span>
+              </div>
+              <div class="api-controls">
+                <label>Port <input id="apiPort" type="number" min="1024" max="65535" value="7860"></label>
+                <button id="toggleApi" class="primary-dark-button" type="button">Start API</button>
+              </div>
+              <dl class="endpoint-list">
+                <div><dt>Health</dt><dd>GET /health</dd></div>
+                <div><dt>Models</dt><dd>GET /v1/models</dd></div>
+                <div><dt>Generate</dt><dd>POST /v1/images/generations</dd></div>
+              </dl>
+            </section>
+
+            <section class="card code-card">
+              <div class="card-head">
+                <h2>Example Request</h2>
+                <button id="copyApiExample" class="icon-only" type="button" title="Copy example request" aria-label="Copy example request"><img class="icon-img" src="./icons/copy.svg" alt="" aria-hidden="true"></button>
+              </div>
+              <pre id="apiExample">curl -X POST http://127.0.0.1:7860/v1/images/generations \
+  -H 'content-type: application/json' \
+  -d '{"prompt":"A cinematic portrait of a crowned woman wearing a T-shirt reading Local AI is King.","width":1024,"height":1024,"steps":60,"guidance":4}'</pre>
+            </section>
+          </div>
+        </section>
+
+        <section class="view" id="view-gallery" data-title="Gallery" data-subtitle="Browse generated outputs and open them at full size.">
+          <section class="card gallery-card">
+            <div class="card-head">
+              <div>
+                <h2>Generated Images</h2>
+                <span id="galleryCount">0 images</span>
+              </div>
+              <div class="toolbar-actions">
+                <button id="refreshGallery" class="icon-only" type="button" title="Refresh gallery" aria-label="Refresh gallery"><img class="icon-img" src="./icons/refresh-cw.svg" alt="" aria-hidden="true"></button>
+                <button id="openOutputsFolder" class="icon-only" type="button" title="Open outputs folder" aria-label="Open outputs folder"><img class="icon-img" src="./icons/folder-open.svg" alt="" aria-hidden="true"></button>
+              </div>
+            </div>
+            <div class="gallery-grid" id="galleryGrid"></div>
+          </section>
+        </section>
+
+        <section class="view" id="view-settings" data-title="Settings" data-subtitle="Runtime, model and interface settings.">
+          <div class="settings-grid">
+            <section class="card settings-card">
+              <h2>Model</h2>
+              <dl class="info-list">
+                <div><dt>Path</dt><dd id="settingsModelPath">models/cosmos3-super-q8</dd></div>
+                <div><dt>Manifest</dt><dd id="settingsManifest">Checking</dd></div>
+                <div><dt>VAE</dt><dd id="settingsVae">Checking</dd></div>
+              </dl>
+              <button id="startConversionFromSettings" class="text-icon-button" type="button"><img class="icon-img" src="./icons/wand-sparkles.svg" alt="" aria-hidden="true">Convert Model</button>
+            </section>
+
+            <section class="card settings-card">
+              <h2>Defaults</h2>
+              <label class="check-row"><input id="settingsDarkMode" type="checkbox"> Dark Mode</label>
+              <label class="check-row"><input id="useStructuredPrompt" type="checkbox" checked> Structured Prompt</label>
+              <div class="parameter-grid two">
+                <label>Default Width <input id="settingsDefaultWidth" type="number" min="64" max="2048" step="8" value="1024"></label>
+                <label>Default Height <input id="settingsDefaultHeight" type="number" min="64" max="2048" step="8" value="1024"></label>
+              </div>
+            </section>
+
+            <section class="card settings-card">
+              <h2>Runtime</h2>
+              <div class="parameter-grid two">
+                <label>Layer Count <input id="layerCount" type="number" min="1" max="64" placeholder="64"></label>
+                <label>Output Path <input id="outputPath" value="outputs/cosmos3-output.png"></label>
+              </div>
+              <label class="check-row"><input id="cacheQweights" type="checkbox" checked> Cache QWeights</label>
+            </section>
+
+            <section class="card settings-card">
+              <h2>System</h2>
+              <dl class="info-list">
+                <div><dt>Backend</dt><dd id="settingsBackend">Checking</dd></div>
+                <div><dt>Python</dt><dd id="settingsPython">Checking</dd></div>
+                <div><dt>App Memory</dt><dd id="settingsMemory">Checking</dd></div>
+                <div><dt>MLX Runtime</dt><dd id="settingsMlxRuntime">Checking</dd></div>
+              </dl>
+            </section>
+          </div>
+        </section>
+
+      </main>
+    </div>
+
+    <section class="log-panel hidden" id="logPanel" role="dialog" aria-label="Run log">
+      <header>
+        <span>Run Log</span>
         <div>
-          <h1>Cosmos3 MLX</h1>
-          <p>Text-to-image control surface for an Apple Silicon Q8 backend.</p>
+          <button id="clearLog" class="icon-only" type="button" title="Clear log" aria-label="Clear log"><img class="icon-img" src="./icons/rotate-ccw.svg" alt="" aria-hidden="true"></button>
+          <button id="closeLogPanel" class="icon-only" type="button" title="Close log" aria-label="Close log"><img class="icon-img" src="./icons/x.svg" alt="" aria-hidden="true"></button>
         </div>
-        <button id="statusButton" class="primary-button">Check Backend</button>
       </header>
+      <pre id="log"></pre>
+    </section>
 
-      <section class="status-strip" id="statusStrip">
-        <span class="status-dot neutral"></span>
-        <span id="statusText">Backend status not checked.</span>
+    <div id="imageActionMenu" class="image-menu hidden">
+      <button class="icon-only" type="button" data-action="preview" title="Preview" aria-label="Preview"><img class="icon-img" src="./icons/eye.svg" alt="" aria-hidden="true"></button>
+      <button class="icon-only" type="button" data-action="copy" title="Copy path" aria-label="Copy path"><img class="icon-img" src="./icons/copy.svg" alt="" aria-hidden="true"></button>
+      <button class="icon-only" type="button" data-action="reveal" title="Show in Finder" aria-label="Show in Finder"><img class="icon-img" src="./icons/folder-search.svg" alt="" aria-hidden="true"></button>
+      <button class="danger-menu-item icon-only" type="button" data-action="delete" title="Move to Trash" aria-label="Move to Trash"><img class="icon-img danger-icon" src="./icons/trash-2.svg" alt="" aria-hidden="true"></button>
+    </div>
+
+    <div id="imageOverlay" class="image-overlay hidden" role="dialog" aria-modal="true" aria-label="Generated image preview">
+      <section class="image-overlay-card">
+        <header>
+          <div>
+            <h2 id="overlayTitle">Generated Image</h2>
+            <p id="overlayMeta"></p>
+          </div>
+          <button id="closeImageOverlay" class="icon-only" type="button" title="Close preview" aria-label="Close preview"><img class="icon-img" src="./icons/x.svg" alt="" aria-hidden="true"></button>
+        </header>
+        <img id="overlayImage" alt="">
+        <footer>
+          <button id="overlayReveal" class="icon-only" type="button" title="Show in Finder" aria-label="Show in Finder"><img class="icon-img" src="./icons/folder-search.svg" alt="" aria-hidden="true"></button>
+          <button id="overlayCopy" class="icon-only" type="button" title="Copy path" aria-label="Copy path"><img class="icon-img" src="./icons/copy.svg" alt="" aria-hidden="true"></button>
+          <button id="overlayDelete" class="danger-button icon-only" type="button" title="Move to Trash" aria-label="Move to Trash"><img class="icon-img danger-icon" src="./icons/trash-2.svg" alt="" aria-hidden="true"></button>
+        </footer>
       </section>
+    </div>
 
-      <section class="workspace-grid">
-        <form class="panel" id="convertForm">
-          <div class="panel-heading">
-            <h2>Model Conversion</h2>
-            <span>Q8 weights</span>
-          </div>
-
-          <label>
-            Hugging Face model
-            <input id="modelId" value="nvidia/Cosmos3-Super-Text2Image" spellcheck="false">
-          </label>
-
-          <label>
-            Local source folder
-            <div class="path-row">
-              <input id="sourceDir" placeholder="/path/to/hf/snapshot" spellcheck="false">
-              <button type="button" data-pick="sourceDir">Browse</button>
-            </div>
-          </label>
-
-          <label>
-            Converted model folder
-            <div class="path-row">
-              <input id="outputDir" value="models/cosmos3-super-q8" placeholder="/path/to/cosmos3-super-q8-mlx" spellcheck="false">
-              <button type="button" data-pick="outputDir">Browse</button>
-            </div>
-          </label>
-
-          <div class="field-grid">
-            <label>
-              Group size
-              <input id="groupSize" type="number" value="64" readonly>
-            </label>
-            <label>
-              Precision
-              <input id="precision" value="Q8 affine" readonly>
-            </label>
-          </div>
-
-          <label class="inline-check">
-            <input id="includeVae" type="checkbox" checked>
-            Include VAE files in converted folder
-          </label>
-
-          <button class="primary-button wide" type="submit">Convert To MLX Q8</button>
-        </form>
-
-        <form class="panel" id="generateForm">
-        <div class="panel-heading">
-          <h2>Generation</h2>
-          <span>image only</span>
+    <div id="conversionOverlay" class="overlay hidden">
+      <section class="overlay-card">
+        <div>
+          <h2>Model Conversion Required</h2>
+          <p>Converted Q8 weights were not found at <strong>models/cosmos3-super-q8</strong>.</p>
         </div>
-
-          <label>
-            Converted model folder
-            <div class="path-row">
-              <input id="modelPath" value="models/cosmos3-super-q8" placeholder="/path/to/cosmos3-super-q8-mlx" spellcheck="false">
-              <button type="button" data-pick="modelPath">Browse</button>
-            </div>
-          </label>
-
-          <label>
-            Prompt
-            <textarea id="prompt" rows="7">A medium shot of a modern robotics research laboratory with white walls and a gray floor. A robotic arm with a metallic finish is mounted on a clean white workbench, its gripper positioned above a row of small colored objects.</textarea>
-          </label>
-
-          <div class="field-grid">
-            <label>
-              Width
-              <input id="width" type="number" min="256" step="16" value="768">
-            </label>
-            <label>
-              Height
-              <input id="height" type="number" min="256" step="16" value="768">
-            </label>
-            <label>
-              Steps
-              <input id="steps" type="number" min="1" max="80" step="1" value="50">
-            </label>
-            <label>
-              Guidance
-              <input id="guidance" type="number" min="1" max="12" step="0.1" value="4.0">
-            </label>
-            <label>
-              Seed
-              <input id="seed" type="number" step="1" value="1143">
-            </label>
-            <label>
-              Layer limit
-              <input id="layerCount" type="number" min="0" max="64" step="1" placeholder="64">
-            </label>
-          </div>
-
-          <label class="inline-check">
-            <input id="enableExperimentalMlx" type="checkbox">
-            <span>Bypass manifest gate</span>
-          </label>
-
-          <label class="inline-check">
-            <input id="cacheQweights" type="checkbox" checked>
-            <span>Cache Q8 weights in MLX</span>
-          </label>
-
-          <label>
-            Output PNG
-            <div class="path-row">
-              <input id="outputPath" value="outputs/cosmos3-output.png" placeholder="/path/to/output.png" spellcheck="false">
-              <button type="button" id="pickOutput">Save As</button>
-            </div>
-          </label>
-
-          <button class="primary-button wide" type="submit">Generate Image</button>
-          <button class="subtle-button wide" type="button" id="inspectModel">Inspect Q8 Model</button>
-        </form>
+        <div class="overlay-progress">
+          <div class="progress-track"><div id="conversionProgress" class="progress-fill indeterminate"></div></div>
+          <span id="conversionStatus">Ready to convert NVIDIA Cosmos3 Super Text-to-Image.</span>
+        </div>
+        <button id="startConversion" class="generate-button text-icon-button" type="button"><img class="icon-img invert-icon" src="./icons/wand-sparkles.svg" alt="" aria-hidden="true">Convert Model</button>
+        <details class="conversion-log">
+          <summary>Conversion log</summary>
+          <pre id="conversionLog"></pre>
+        </details>
       </section>
-
-      <section class="bottom-grid">
-        <section class="panel log-panel">
-          <div class="panel-heading">
-            <h2>Run Log</h2>
-            <button id="clearLog" class="subtle-button">Clear</button>
-          </div>
-          <pre id="log"></pre>
-        </section>
-
-        <section class="panel preview-panel">
-          <div class="panel-heading">
-            <h2>Preview</h2>
-            <span id="previewStatus">No image yet</span>
-          </div>
-          <div class="preview-frame">
-            <img id="previewImage" alt="">
-          </div>
-        </section>
-      </section>
-    </main>
+    </div>
 
     <script src="./app.js"></script>
   </body>

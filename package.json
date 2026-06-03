@@ -1,13 +1,12 @@
 {
-  "name": "cosmos3-super-q8-mlx-electron",
+  "name": "cosmos3-mlx-electron",
   "version": "0.1.0",
   "private": true,
-  "description": "Electron UI and MLX Q8 backend for NVIDIA Cosmos3 Super Text-to-Image on Apple Silicon.",
+  "description": "Electron UI and MLX backend scaffold for NVIDIA Cosmos3 Super Text-to-Image on Apple Silicon.",
   "main": "src/main/main.js",
   "scripts": {
     "dev": "electron .",
     "start": "electron .",
-    "setup:q8": "bash scripts/setup_macos_q8.sh",
     "check": "node scripts/check-project.js && python3 scripts/check-backend.py && PYTHONPATH=backend .venv/bin/python scripts/check-packing.py && PYTHONPATH=backend .venv/bin/python scripts/check-quantization.py && PYTHONPATH=backend .venv/bin/python scripts/check-bf16-reader.py && PYTHONPATH=backend .venv/bin/python scripts/check-converter-fixture.py && PYTHONPATH=backend .venv/bin/python scripts/check-q8-loader.py && PYTHONPATH=backend .venv/bin/python scripts/check-layer-blocks.py && PYTHONPATH=backend .venv/bin/python scripts/check-mrope.py && PYTHONPATH=backend .venv/bin/python scripts/check-attention-blocks.py && PYTHONPATH=backend .venv/bin/python scripts/check-decoder-layer.py && PYTHONPATH=backend .venv/bin/python scripts/check-mlx-methods-static.py && PYTHONPATH=backend .venv/bin/python scripts/check-latent-patchify.py && PYTHONPATH=backend .venv/bin/python scripts/check-scheduler.py && PYTHONPATH=backend .venv/bin/python scripts/check-denoising-step.py && PYTHONPATH=backend .venv/bin/python scripts/check-model-summary.py && PYTHONPATH=backend .venv/bin/python scripts/check-super-layer-structure.py && PYTHONPATH=backend .venv/bin/python scripts/check-top-level-blocks.py && PYTHONPATH=backend .venv/bin/python scripts/check-vae-structure.py && PYTHONPATH=backend .venv/bin/python scripts/check-transformer-forward.py && PYTHONPATH=backend .venv/bin/python scripts/check-prompt-pack.py && PYTHONPATH=backend .venv/bin/python scripts/check-generate-preflight.py && PYTHONPATH=backend .venv/bin/python -m cosmos_mlx status",
     "backend:status": "PYTHONPATH=backend .venv/bin/python -m cosmos_mlx status",
     "backend:convert": "PYTHONPATH=backend .venv/bin/python -m cosmos_mlx convert",
@@ -15,5 +14,8 @@
   },
   "devDependencies": {
     "electron": "^31.7.0"
+  },
+  "dependencies": {
+    "lucide-static": "^1.17.0"
   }
 }

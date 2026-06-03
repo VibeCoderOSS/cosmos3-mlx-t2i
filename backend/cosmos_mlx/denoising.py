@@ -374,11 +374,11 @@ def denoise_image_loop_mlx(
         )
         current = result.latents
         mx.eval(current)
-        mx.clear_cache()
         if keep_steps:
             steps.append(result)
         if on_step is not None:
             on_step(step_number, total_steps, result)
+        mx.clear_cache()
     return DenoiseLoopMlxResult(
         latents=current,
         steps=steps,

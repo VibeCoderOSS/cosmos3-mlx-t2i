@@ -140,8 +140,8 @@ def convert_model(options: ConvertOptions, emit: Emit) -> None:
         "tensors": {},
         "inference_ready": True,
         "inference_note": (
-            "Q8 MLX generation path is enabled. Preview runs use 768x768, "
-            "50 steps, guidance 4 on M4 Max; lower-step preview runs are faster but noisy."
+            "Q8 MLX generation path is enabled. Quality defaults use 1024x1024, "
+            "60 steps, guidance 4 on M4 Max; lower-step preview runs are faster but noisy."
         ),
     }
 
